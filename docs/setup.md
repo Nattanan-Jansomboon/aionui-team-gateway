@@ -87,10 +87,31 @@ python -c "import fastapi, uvicorn, httpx, websockets, mcp; print('ok')"
 
 ## ใส่ session ครั้งแรก
 
-gateway ต้องใช้ 3 อย่างจาก session ที่ pair แล้ว: **Cookie**, **CSRF token** และ **refresh token** (ตัวสุดท้ายทำให้ต่ออายุเองได้ ดู [session.md](session.md)) เก็บลงไฟล์ `session_state.json` ด้วยสคริปต์ ไม่ต้องตั้งผ่าน env
+### ต้องเอาค่าอะไรบ้าง
 
-1. pair กับ WebUI ให้สำเร็จ (หัวข้อ "เตรียม AionUi")
-2. **refresh token:** ใน Console ของหน้า WebUI รันโค้ดนี้หนึ่งครั้ง
+| ค่า | ใช้ทำอะไร | เอาจากไหน | ตัวอย่างหน้าตา (ค่าสมมติ) |
+|---|---|---|---|
+| Cookie | ยืนยันตัวตนกับทุก API | Request Headers ของ request ใดก็ได้ | `aionui-session=eyJhbGci...; aionui-csrf-token=3f9a...` |
+| x-csrf-token | แนบกับคำขอที่เปลี่ยนข้อมูล เช่น ส่งข้อความ | Request Headers เดียวกัน | `3f9a1c7e...` |
+| refresh token | ให้ gateway ต่ออายุเองได้ (ดู [session.md](session.md)) | Response ของ request `refresh` | `eyJhbGci...` |
+
+`session token` ไม่ต้อง copy แยก เพราะคือ `aionui-session` ที่อยู่ในบรรทัด Cookie แล้ว ค่าทั้งหมดเก็บลง `session_state.json` ด้วยสคริปต์ ไม่ต้องตั้งผ่าน env
+
+> ค่าเหล่านี้เทียบเท่ารหัสผ่านของ AionUi ใครได้ไปคุมแอปคุณได้ทั้งหมด ห้าม commit ขึ้น Git ห้ามแปะลงแชตหรือส่งให้ใคร ถ้าจะส่งตัวอย่าง request ให้ใคร (รวมถึงให้ AI ช่วย) ให้ลบค่าเหล่านี้แล้วใส่ `xxx` แทน
+
+ทำ 4 ขั้นต่อไปนี้ติดกันในรอบเดียว (ตัวอย่างใช้ Chrome / Edge ส่วน Firefox ชื่อแท็บอาจต่างเล็กน้อย)
+
+### ขั้นที่ 1: เปิด DevTools ในหน้า WebUI
+
+1. pair กับ WebUI ให้สำเร็จ (หัวข้อ "เตรียม AionUi") จนเห็นหน้าแชต
+2. กด `F12` (หรือ `Ctrl+Shift+I`) แล้วเลือกแท็บ **Network**
+3. กรองด้วยปุ่ม **Fetch/XHR** ถ้ารายการว่าง ให้กด `F5` โหลดหน้าใหม่
+
+### ขั้นที่ 2: เอา refresh token
+
+ค่านี้ไม่อยู่ในบรรทัด Cookie ปกติ (เป็น HttpOnly และส่งเฉพาะ `/api/auth/refresh`) จึงต้องสั่งต่ออายุหนึ่งครั้งแล้วอ่านจากคำตอบ
+
+1. ไปแท็บ **Console** แล้ววางโค้ดนี้ กด Enter (ถ้า Chrome ไม่ให้วาง ให้พิมพ์ `allow pasting` แล้ว Enter ก่อน)
 
    ```js
    fetch('/api/auth/refresh', {
@@ -99,16 +120,77 @@ gateway ต้องใช้ 3 อย่างจาก session ที่ pair 
    }).then(r => console.log('status', r.status))
    ```
 
-   ต้องได้ `status 200` จากนั้นแท็บ **Network** > คลิก request `refresh` > แท็บ **Response** จะเห็น `refresh_token` ให้ copy ค่านั้น (คำสั่งนี้ออกโทเค็นชุดใหม่ ดังนั้น **ทำข้อ 3 ต่อทันที** อย่าทิ้งช่วง)
-3. **Cookie และ CSRF:** คลิก request ใดก็ได้ที่ไปหา WebUI (เช่น `/api/...`) > Headers > Request Headers แล้ว copy
-   - **Cookie** ทั้งบรรทัด (หน้าตา `ชื่อ1=ค่า1; ชื่อ2=ค่า2`)
-   - **x-csrf-token**
-4. รัน `python scripts/update_session.py` แล้ววางทั้งสามค่าตามที่ถาม (กด Enter ข้ามตัวที่ไม่เปลี่ยน)
-5. ตรวจด้วย `python scripts/update_session.py --status` ต้องเห็น "refresh cookie (ต่ออายุเองได้): มี"
+2. ต้องเห็น `status 200` ถ้าได้ `401` / `403` แปลว่า session ใช้ไม่ได้แล้ว ให้ pair ใหม่
+3. กลับไปแท็บ **Network** คลิก request ชื่อ `refresh` แล้วเปิดแท็บ **Response** (หรือ **Preview**) จะเห็นประมาณนี้ (อาจมีช่องอื่นด้วย)
 
-> Cookie และโทเค็นเทียบเท่ารหัสผ่านของ AionUi ใครได้ไปคุมแอปคุณได้ทั้งหมด ห้าม commit ขึ้น Git ห้ามแปะลงแชตหรือส่งให้ใคร ถ้าจะส่งตัวอย่าง request ให้ใคร (รวมถึงให้ AI ช่วย) ให้ลบค่าเหล่านี้แล้วใส่ `xxx` แทน
+   ```json
+   {
+     "token": "eyJhbGciOi...สั้นลงเพื่อเป็นตัวอย่าง",
+     "refresh_token": "eyJhbGciOi...อันนี้คือค่าที่ต้องการ"
+   }
+   ```
 
-ถ้าไม่เห็นหัวข้อ Cookie แต่เห็น `Authorization: Bearer ...` แปลว่า session อยู่ใน header นั้นแทน ต้องแก้ `make_client()` ใน `src/gateway.py` ให้แนบ header ตัวนั้น
+4. copy เฉพาะค่าของ `refresh_token` ไม่เอาเครื่องหมาย `"` (ใน **Preview** คลิกขวาที่ค่า > **Copy value** ได้) อย่าสลับกับ `token`
+
+คำสั่งนี้ออกโทเค็นชุดใหม่ จึงต้องทำขั้นที่ 3 และ 4 ต่อทันที และต้อง copy Cookie **หลัง** ขั้นนี้ เพื่อให้ได้ค่าชุดใหม่
+
+### ขั้นที่ 3: เอา Cookie และ x-csrf-token
+
+1. ในแท็บ **Network** กด `F5` แล้วคลิก request ที่ขึ้นต้นด้วย `/api/` สักอัน (ไม่ใช่ `refresh`)
+2. แท็บ **Headers** เลื่อนลงไปที่ **Request Headers** (ไม่ใช่ Response Headers) จะเห็นประมาณนี้
+
+   ```text
+   Cookie: aionui-session=eyJhbGciOi...; aionui-csrf-token=3f9a1c7e...; aionui-webhost-session=s%3A8d21...
+   x-csrf-token: 3f9a1c7e...
+   ```
+
+3. คลิกขวาที่ค่า **Cookie** > **Copy value** ให้ได้ทั้งบรรทัด (ชื่อ cookie ในเครื่องคุณอาจมากหรือน้อยกว่าตัวอย่าง copy มาทั้งหมดได้เลย)
+4. จด **x-csrf-token** (ปกติตรงกับ `aionui-csrf-token` ในบรรทัด Cookie) ถ้า request ที่เลือกไม่มีหัวข้อนี้ ใช้ค่าจาก `aionui-csrf-token` แทนได้
+
+ถ้าเห็นคำเตือน **Provisional headers are shown** และไม่มี Cookie ให้กด `F5` แล้วเลือก request ใหม่ ถ้าไม่มี Cookie แต่เห็น `Authorization: Bearer ...` แปลว่า session อยู่ใน header นั้นแทน ต้องแก้ `make_client()` ใน `src/gateway.py` ให้แนบ header ตัวนั้น
+
+### ขั้นที่ 4: ใส่ค่าด้วยสคริปต์
+
+ที่รากโปรเจกต์ (activate venv แล้ว)
+
+```bash
+python scripts/update_session.py
+```
+
+สคริปต์ถามทีละค่า วางแล้วกด Enter (บน Windows วางด้วย `Ctrl+V` หรือคลิกขวา)
+
+```text
+วาง Cookie ทั้งบรรทัด (Enter = ไม่เปลี่ยน): aionui-session=eyJhbGciOi...; aionui-csrf-token=3f9a1c7e...
+วาง x-csrf-token (Enter = ไม่เปลี่ยน): 3f9a1c7e...
+วาง ค่า aionui-refresh (Enter = ไม่เปลี่ยน): eyJhbGciOi...
+```
+
+ช่อง `aionui-refresh` คือค่า `refresh_token` จากขั้นที่ 2 (ข้อความแนะนำของสคริปต์บอกให้หาในที่อื่นด้วย แต่ให้ใช้ค่าจาก Response ตามขั้นที่ 2)
+
+ตรวจผล (ไม่แสดงค่าลับ)
+
+```bash
+python scripts/update_session.py --status
+```
+
+```text
+ไฟล์ session: C:\path\to\project\session_state.json
+จำนวน cookie: 4  (aionui-session, aionui-csrf-token, aionui-webhost-session, aionui-refresh)
+CSRF token: มี
+refresh cookie (ต่ออายุเองได้): มี
+  aionui-session: หมดอายุ 2027-01-14T10:00:00+07:00  (เหลือ 29 วัน 23 ชั่วโมง)
+  aionui-refresh: หมดอายุ 2027-01-14T10:00:00+07:00  (เหลือ 29 วัน 23 ชั่วโมง)
+```
+
+จำนวน cookie และวันที่ของคุณจะต่างจากนี้ ที่ต้องเช็กคือ `CSRF token: มี` และ `refresh cookie (ต่ออายุเองได้): มี` เมื่อรัน gateway แล้ว เปิด `http://127.0.0.1:8000/session/status` ต้องได้ `ok: true`
+
+### ปัญหาที่พบบ่อย
+
+| อาการ | สาเหตุที่น่าจะเป็น | วิธีแก้ |
+|---|---|---|
+| `ค่าที่วางไม่ใช่รูปแบบ Cookie` | copy มาแค่ค่า ไม่มี `ชื่อ=` | copy บรรทัด Cookie ทั้งบรรทัด |
+| `refresh cookie ... ไม่มี` | กด Enter ข้ามช่องที่สาม | รันสคริปต์ใหม่ วางเฉพาะช่องที่สาม |
+| `ok: false` ทันทีหลังใส่ | Cookie เป็นชุดเก่าก่อน refresh หรือ copy ไม่ครบ | ทำขั้นที่ 2–4 ใหม่ติดกัน |
 
 ## รัน gateway และทดสอบ
 
